@@ -342,8 +342,9 @@ tr.empty td {
   color: #8c959f;
 }
 
-/* Compact per-row button inside the hosts table. */
-.ignore-btn {
+/* Compact per-row buttons inside the hosts table. */
+.ignore-btn,
+.copy-btn {
   margin-left: 6px;
   padding: 0 6px;
   border-radius: 4px;

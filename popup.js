@@ -378,6 +378,63 @@ function ignoreButton(host) {
   return button;
 }
 
+// Hidden textarea fallback for when the async clipboard API is missing or
+// refuses the write; it still needs the click's user gesture.
+function fallbackCopy(text) {
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.top = '-1000px';
+  area.style.opacity = '0';
+  document.body.append(area);
+  area.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch (err) {
+    ok = false;
+  }
+  area.remove();
+  return ok;
+}
+
+// Small per-row button that copies a host name or a domain. Like Ignore it
+// must not toggle the group row it sits in, and it never rebuilds the table:
+// the "Copied" label is changed in place and put back after a moment. A row
+// can be replaced while the label is showing, so the timer only touches the
+// button while it is still in the document.
+function copyButton(text) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'copy-btn';
+  button.textContent = 'Copy';
+  button.title = 'Copy ' + text + ' to the clipboard';
+  let timer = null;
+
+  function confirmCopy() {
+    if (!button.isConnected) return;
+    button.textContent = 'Copied';
+    if (timer !== null) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      if (button.isConnected) button.textContent = 'Copy';
+    }, 1000);
+  }
+
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(confirmCopy, () => {
+        if (fallbackCopy(text)) confirmCopy();
+      });
+    } else if (fallbackCopy(text)) {
+      confirmCopy();
+    }
+  });
+  return button;
+}
+
 function groupRow(group, isOpen) {
   const tr = document.createElement('tr');
   tr.className = 'group';
@@ -392,14 +449,14 @@ function groupRow(group, isOpen) {
   const name = document.createElement('span');
   name.className = 'domain';
   name.textContent = group.domain;
-  hostCell.append(caret, name, ignoreButton(group.domain));
+  hostCell.append(caret, name, copyButton(group.domain), ignoreButton(group.domain));
 
   tr.append(hostCell, cell(String(group.count), 'num'), cell(''), cell(''), cell(''), cell(''));
 
   const toggle = () => toggleDomain(group.domain);
   tr.addEventListener('click', toggle);
   tr.addEventListener('keydown', (event) => {
-    if (event.target !== tr) return; // keys on the Ignore button are its own
+    if (event.target !== tr) return; // keys on the row buttons are their own
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       toggle();
@@ -426,7 +483,7 @@ function hostRow(item) {
   tr.className = 'host-row';
 
   const hostCell = cell(fields[0], 'host sub');
-  hostCell.append(ignoreButton(item.host));
+  hostCell.append(copyButton(item.host), ignoreButton(item.host));
 
   const party = fields[5] === '3rd';
   tr.append(
