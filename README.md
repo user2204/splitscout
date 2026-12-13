@@ -1,10 +1,10 @@
-# sitedetect
+# splitscout
 
 [English](README.md) · [Русский](README.ru.md) · [中文](README.zh.md)
 
 A Chrome extension that records every domain and IP address a website contacts, so you can build accurate **split-tunneling lists** for a VPN client or proxy and bypass blocks without breaking the site or getting detected.
 
-Modern sites load resources from dozens of hosts: CDNs, APIs, analytics, payment and anti-fraud services. If only part of them goes through the tunnel, the site may break or notice the mismatch. sitedetect shows you the full picture after a couple of minutes of normal browsing.
+Modern sites load resources from dozens of hosts: CDNs, APIs, analytics, payment and anti-fraud services. If only part of them goes through the tunnel, the site may break or notice the mismatch. splitscout shows you the full picture after a couple of minutes of normal browsing.
 
 ## How it works
 
@@ -30,7 +30,7 @@ The extension is observe-only. It never blocks or modifies requests and sends no
 From source:
 
 1. Open `chrome://extensions` and enable **Developer mode**.
-2. Click **Load unpacked** and select this folder (or `dist/sitedetect-<version>/` after a build).
+2. Click **Load unpacked** and select this folder (or `dist/splitscout-<version>/` after a build).
 
 Build a production package (minified directory and zip in `dist/`; needs `bash`, `zip`, `node`/`npx`):
 

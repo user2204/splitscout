@@ -1,4 +1,4 @@
-// sitedetect - isolated-world bridge for the WebRTC probe.
+// splitscout - isolated-world bridge for the WebRTC probe.
 //
 // content_main.js runs in the page's own world and cannot reach chrome.*, so
 // it posts a marked message to its window. This script runs in the same frames
@@ -17,7 +17,7 @@ const MARK = 'webrtc';
 function isProbe(event) {
   if (event.source !== window) return false; // ignore posts from other windows
   const data = event.data;
-  return !!data && typeof data === 'object' && data.__sitedetect === MARK;
+  return !!data && typeof data === 'object' && data.__splitscout === MARK;
 }
 
 window.addEventListener('message', (event) => {

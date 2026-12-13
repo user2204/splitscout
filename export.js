@@ -1,4 +1,4 @@
-// sitedetect - popup exports.
+// splitscout - popup exports.
 //
 // Fills #exports with one row per export format, each with a Copy and a
 // Download button:
@@ -176,12 +176,12 @@ var renderExports = (function () {
   // Copy and download
   // -------------------------------------------------------------------------
 
-  // sitedetect-<pageHost>.<ext>, with the host reduced to filename-safe ASCII;
+  // splitscout-<pageHost>.<ext>, with the host reduced to filename-safe ASCII;
   // an unknown page host falls back to "export".
   function fileName(state, ext) {
     const raw = String((state && state.pageHost) || '').trim();
     const base = raw.replace(/[^a-z0-9._-]+/gi, '-').replace(/^[-.]+|-+$/g, '');
-    return 'sitedetect-' + (base || 'export') + '.' + ext;
+    return 'splitscout-' + (base || 'export') + '.' + ext;
   }
 
   function flash(button, message) {

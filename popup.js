@@ -1,4 +1,4 @@
-// sitedetect - popup.
+// splitscout - popup.
 //
 // Controls the recorder in the background worker and lists every host the
 // recorded tabs contacted, grouped by registrable domain: one row per domain

@@ -1,4 +1,4 @@
-// sitedetect - page-world WebRTC probe.
+// splitscout - page-world WebRTC probe.
 //
 // Runs before any page script (document_start, MAIN world) in every frame and
 // wraps the RTCPeerConnection constructor just enough to notice that the page
@@ -24,7 +24,7 @@
 
   function report() {
     try {
-      window.postMessage({ __sitedetect: MARK }, '*');
+      window.postMessage({ __splitscout: MARK }, '*');
     } catch (_) {
       // postMessage is unavailable in some detached frames; nothing to report.
     }

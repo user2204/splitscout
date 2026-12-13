@@ -97,8 +97,8 @@ process.stdout.write(manifest.version);
 NODE
 )"
 
-OUT_DIR="dist/sitedetect-${version}"
-ZIP_FILE="${ROOT}/dist/sitedetect-${version}.zip"
+OUT_DIR="dist/splitscout-${version}"
+ZIP_FILE="${ROOT}/dist/splitscout-${version}.zip"
 
 mkdir -p dist
 rm -rf "$OUT_DIR"
@@ -181,5 +181,5 @@ human="$(awk -v b="$bytes" 'BEGIN { printf "%.1f KiB", b / 1024 }')"
 echo "version: ${version}"
 echo "directory: ${OUT_DIR}/"
 echo "icons: ${#ICON_FILES[@]} png"
-echo "zip: dist/sitedetect-${version}.zip"
+echo "zip: dist/splitscout-${version}.zip"
 echo "zip size: ${bytes} bytes (${human})"

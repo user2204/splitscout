@@ -1,4 +1,4 @@
-// sitedetect - background service worker.
+// splitscout - background service worker.
 //
 // Observe-only recorder: it watches every request the recorded tabs make and
 // keeps a per-host summary in chrome.storage.session, so the popup can show
@@ -342,7 +342,7 @@ function recordEvent(details, countIt) {
     }
     return changed ? state : null;
   }).catch((err) => {
-    console.warn('sitedetect: failed to record request', err);
+    console.warn('splitscout: failed to record request', err);
   });
 }
 
@@ -729,7 +729,7 @@ async function handleMessage(msg, sender) {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   handleMessage(msg, sender).then(sendResponse).catch((err) => {
-    console.error('sitedetect:', err);
+    console.error('splitscout:', err);
     sendResponse({ error: String((err && err.message) || err) });
   });
   return true; // keep the message channel open for the async reply
