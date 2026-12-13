@@ -62,6 +62,10 @@ let activeTab = 'hosts';
 // Global on purpose: export.js is loaded after this file and filters with it.
 var ignoreRules = [];
 
+// True while a Start/Stop/Clear/all-tabs command waits for the worker's reply;
+// the controls stay disabled meanwhile so a command cannot be sent twice.
+let busy = false;
+
 const el = {
   start: document.getElementById('start'),
   stop: document.getElementById('stop'),
@@ -619,9 +623,7 @@ function render(state, force) {
   // reply that was already in flight must not undo a click.
   if (document.activeElement !== el.allTabs) el.allTabs.checked = state.allTabs === true;
 
-  // Controls. Clear needs any recorded data, ignored or not.
-  el.stop.disabled = !recording;
-  el.clear.disabled = !recording && allHosts === 0;
+  updateControls(state);
 
   // WebRTC warning: only while the page is known to use it.
   el.webrtc.hidden = !(state.webrtc && state.webrtc.detected === true);
@@ -688,28 +690,47 @@ async function refresh() {
   }
 }
 
-// Send one command and render the state it replies with.
+// Controls follow the snapshot: Start only while not recording, Stop only while
+// recording, Clear when there is any recorded data (ignored or not). All of
+// them, and the all-tabs checkbox, are off while a command is in flight.
+function updateControls(state) {
+  const recording = state.recording === true;
+  const entries = state.entries && typeof state.entries === 'object' ? state.entries : {};
+  const hasData = Object.keys(entries).length > 0;
+  el.start.disabled = busy || recording;
+  el.stop.disabled = busy || !recording;
+  el.clear.disabled = busy || (!recording && !hasData);
+  el.allTabs.disabled = busy;
+}
+
+// Send one command and render the state it replies with. `msg` may be a
+// function that builds the message (async); it runs inside the busy window.
+// A second command while one is in flight is dropped.
 async function runCommand(msg) {
+  if (busy) return;
+  busy = true;
+  updateControls(lastState || {});
   try {
-    lastState = await send(msg);
+    const message = typeof msg === 'function' ? await msg() : msg;
+    lastState = await send(message);
+    busy = false;
     render(lastState, true);
     setPolling(lastState.recording === true);
   } catch (err) {
     showError(err);
+  } finally {
+    busy = false;
+    updateControls(lastState || {});
   }
 }
 
-async function onStart() {
-  let tab;
-  try {
+function onStart() {
+  return runCommand(async () => {
     const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-    tab = tabs && tabs[0];
+    const tab = tabs && tabs[0];
     if (!tab || !Number.isInteger(tab.id)) throw new Error('no active tab in this window');
-  } catch (err) {
-    showError(err);
-    return;
-  }
-  await runCommand({ cmd: 'start', tabId: tab.id });
+    return { cmd: 'start', tabId: tab.id };
+  });
 }
 
 el.start.addEventListener('click', onStart);
