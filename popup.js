@@ -451,6 +451,8 @@ function groupRow(group, isOpen) {
   tr.setAttribute('aria-expanded', String(isOpen));
 
   const hostCell = cell(undefined, 'host');
+  const line = document.createElement('div');
+  line.className = 'host-line';
   const caret = document.createElement('span');
   caret.className = 'caret';
   caret.textContent = isOpen ? '\u25be' : '\u25b8';
@@ -458,7 +460,8 @@ function groupRow(group, isOpen) {
   name.className = 'domain';
   name.textContent = group.domain;
   name.title = group.domain;
-  hostCell.append(caret, name, copyButton(group.domain, 'domain'), ignoreButton(group.domain, 'domain'));
+  line.append(caret, name, copyButton(group.domain, 'domain'), ignoreButton(group.domain, 'domain'));
+  hostCell.append(line);
 
   tr.append(hostCell, cell(String(group.count), 'num'), cell(''), cell(''), cell(''), cell(''));
 
@@ -492,11 +495,14 @@ function hostRow(item) {
   tr.className = 'host-row';
 
   const hostCell = cell(undefined, 'host sub');
+  const line = document.createElement('div');
+  line.className = 'host-line';
   const name = document.createElement('span');
   name.className = 'hostname';
   name.textContent = fields[0];
   name.title = fields[0];
-  hostCell.append(name, copyButton(item.host, 'host'), ignoreButton(item.host, 'host'));
+  line.append(name, copyButton(item.host, 'host'), ignoreButton(item.host, 'host'));
+  hostCell.append(line);
 
   const party = fields[5] === '3rd';
   tr.append(

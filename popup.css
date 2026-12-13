@@ -186,14 +186,24 @@ td.num {
 }
 
 /* Host cell: the name and its two row buttons stay on one line. A long name is
-   cut with an ellipsis instead of pushing the buttons onto a second line. */
+   cut with an ellipsis instead of pushing the buttons onto a second line.
+   The cell itself stays a normal table-cell: a flex box on the cell leaves the
+   table layout and breaks row borders, row heights and column widths. The
+   one-line layout lives on the inner .host-line wrapper built by popup.js;
+   the ellipsis works because the table uses table-layout: fixed. */
 td.host {
-  display: flex;
-  align-items: center;
+  display: table-cell;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11.5px;
   white-space: nowrap;
   overflow: hidden;
+}
+
+/* The flex line inside the cell: caret, name, copy and ignore buttons. */
+td.host .host-line {
+  display: flex;
+  align-items: center;
+  min-width: 0;
 }
 
 /* The name is the only part that may shrink; the caret and the buttons never. */
