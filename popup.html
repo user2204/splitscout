@@ -18,32 +18,47 @@
   <div id="status" class="status">Loading...</div>
   <div id="webrtc-warning" hidden></div>
 
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th class="col-host">Host</th>
-          <th class="col-num">Requests</th>
-          <th class="col-ips">IPs</th>
-          <th class="col-types">Types</th>
-          <th class="col-schemes">Schemes</th>
-          <th class="col-party">Party</th>
-        </tr>
-      </thead>
-      <tbody id="hosts-body"></tbody>
-    </table>
+  <div class="tabs" role="tablist" aria-label="Popup sections">
+    <button id="tab-hosts" class="tab" type="button" role="tab"
+            aria-selected="true" aria-controls="panel-hosts" tabindex="0">Hosts</button>
+    <button id="tab-ignored" class="tab" type="button" role="tab"
+            aria-selected="false" aria-controls="panel-ignored" tabindex="-1">Ignored (0)</button>
   </div>
 
-  <section class="ignore">
-    <h2 class="section-title">Ignored domains</h2>
-    <form id="ignore-form" class="ignore-add">
-      <input id="ignore-input" type="text" placeholder="example.com" autocomplete="off" spellcheck="false">
-      <button type="submit">Add</button>
-    </form>
-    <ul id="ignore-list" class="ignore-list"></ul>
+  <section id="panel-hosts" role="tabpanel" aria-labelledby="tab-hosts" tabindex="0">
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th class="col-host">Host</th>
+            <th class="col-num">Requests</th>
+            <th class="col-ips">IPs</th>
+            <th class="col-types">Types</th>
+            <th class="col-schemes">Schemes</th>
+            <th class="col-party">Party</th>
+          </tr>
+        </thead>
+        <tbody id="hosts-body"></tbody>
+      </table>
+    </div>
+
+    <div id="exports"></div>
   </section>
 
-  <div id="exports"></div>
+  <section id="panel-ignored" role="tabpanel" aria-labelledby="tab-ignored" tabindex="0" hidden>
+    <section class="ignore">
+      <h2 class="section-title">Ignored domains</h2>
+      <form id="ignore-form" class="ignore-add">
+        <input id="ignore-input" type="text" placeholder="example.com" autocomplete="off" spellcheck="false">
+        <button type="submit">Add</button>
+      </form>
+      <div class="ignore-filter">
+        <input id="ignore-filter" type="text" placeholder="Filter rules" autocomplete="off" spellcheck="false"
+               aria-label="Filter ignore rules">
+      </div>
+      <ul id="ignore-list" class="ignore-list"></ul>
+    </section>
+  </section>
 
   <script src="popup.js"></script>
   <script src="export.js"></script>

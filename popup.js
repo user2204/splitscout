@@ -52,6 +52,12 @@ const WEBRTC_WARNING =
 const IGNORE_KEY = 'ignore';
 const DEFAULT_IGNORE = ['local.adguard.org'];
 
+// Tabs: names in bar order; the active one is mirrored in chrome.storage.local
+// (key "tab") so reopening the popup lands on the same tab.
+const TAB_KEY = 'tab';
+const TABS = ['hosts', 'ignored'];
+let activeTab = 'hosts';
+
 // Current rules (lowercase domains), mirrored from chrome.storage.local.
 // Global on purpose: export.js is loaded after this file and filters with it.
 var ignoreRules = [];
@@ -65,7 +71,16 @@ const el = {
   webrtc: document.getElementById('webrtc-warning'),
   ignoreForm: document.getElementById('ignore-form'),
   ignoreInput: document.getElementById('ignore-input'),
+  ignoreFilter: document.getElementById('ignore-filter'),
   ignoreList: document.getElementById('ignore-list'),
+  tabs: {
+    hosts: document.getElementById('tab-hosts'),
+    ignored: document.getElementById('tab-ignored'),
+  },
+  panels: {
+    hosts: document.getElementById('panel-hosts'),
+    ignored: document.getElementById('panel-ignored'),
+  },
 };
 
 el.webrtc.textContent = WEBRTC_WARNING;
@@ -172,15 +187,24 @@ function removeIgnoreRule(rule) {
 }
 
 function renderIgnore() {
+  // The tab label carries the rule count, so it follows every add and remove.
+  el.tabs.ignored.textContent = 'Ignored (' + ignoreRules.length + ')';
+
+  // The filter only narrows what is on screen; ignoreRules is untouched.
+  const filter = el.ignoreFilter.value.trim().toLowerCase();
+  const visible = filter
+    ? ignoreRules.filter((rule) => rule.includes(filter))
+    : ignoreRules;
+
   const fragment = document.createDocumentFragment();
 
-  if (ignoreRules.length === 0) {
+  if (visible.length === 0) {
     const li = document.createElement('li');
     li.className = 'empty';
-    li.textContent = 'No ignored domains.';
+    li.textContent = filter ? 'No matching rules' : 'No ignored domains.';
     fragment.append(li);
   } else {
-    for (const rule of ignoreRules) {
+    for (const rule of visible) {
       const li = document.createElement('li');
       const name = document.createElement('span');
       name.className = 'rule';
@@ -227,6 +251,60 @@ chrome.storage.onChanged.addListener((changes, area) => {
   ignoreRules = normalizeRules(changes[IGNORE_KEY].newValue);
   ignoreChanged();
 });
+
+// ---------------------------------------------------------------------------
+// Tabs
+// ---------------------------------------------------------------------------
+
+// Show one tab and its panel; every tab keeps its own aria state and only the
+// active one stays in the tab order (roving tabindex).
+function setTab(name, moveFocus) {
+  if (!TABS.includes(name)) name = 'hosts';
+  activeTab = name;
+  for (const id of TABS) {
+    const selected = id === name;
+    el.tabs[id].setAttribute('aria-selected', String(selected));
+    el.tabs[id].tabIndex = selected ? 0 : -1;
+    el.panels[id].hidden = !selected;
+  }
+  if (moveFocus) el.tabs[name].focus();
+}
+
+function selectTab(name, moveFocus) {
+  setTab(name, moveFocus);
+  chrome.storage.local.set({ [TAB_KEY]: activeTab }, () => {
+    void chrome.runtime.lastError; // local storage; a failure is not fatal
+  });
+}
+
+// Restore the stored tab before the first paint; an unknown or missing value
+// falls back to "hosts".
+function loadTab() {
+  return new Promise((resolve) => {
+    chrome.storage.local.get(TAB_KEY, (data) => {
+      const stored = !chrome.runtime.lastError && data ? data[TAB_KEY] : undefined;
+      setTab(TABS.includes(stored) ? stored : 'hosts', false);
+      resolve();
+    });
+  });
+}
+
+for (const id of TABS) {
+  const tab = el.tabs[id];
+
+  tab.addEventListener('click', () => selectTab(id, false));
+
+  // Left/right arrows move between tabs and take focus with them.
+  tab.addEventListener('keydown', (event) => {
+    let next = null;
+    const index = TABS.indexOf(id);
+    if (event.key === 'ArrowRight') next = TABS[(index + 1) % TABS.length];
+    else if (event.key === 'ArrowLeft') next = TABS[(index + TABS.length - 1) % TABS.length];
+    if (next === null) return;
+    event.preventDefault();
+    selectTab(next, true);
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Messaging
@@ -561,6 +639,9 @@ el.ignoreForm.addEventListener('submit', (event) => {
   if (addIgnoreRule(el.ignoreInput.value)) el.ignoreInput.value = '';
 });
 
+el.ignoreFilter.addEventListener('input', renderIgnore);
+
 // The ignore list must be known before the first paint, so the first snapshot
-// is rendered already filtered.
-loadIgnore().then(refresh);
+// is rendered already filtered. The tab is restored before it too, so the
+// popup opens on the stored tab without a visible switch.
+Promise.all([loadIgnore(), loadTab()]).then(refresh);

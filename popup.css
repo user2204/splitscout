@@ -99,6 +99,43 @@ button:disabled {
   vertical-align: 1px;
 }
 
+/* ---- tabs ---- */
+
+.tabs {
+  display: flex;
+  gap: 2px;
+  margin: 0 0 10px;
+  border-bottom: 1px solid #e4e8ec;
+}
+
+.tab {
+  margin-bottom: -1px;
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: #57606a;
+  font-size: 12px;
+}
+
+.tab:hover:not([aria-selected="true"]) {
+  background: #f6f8fa;
+  border-color: transparent;
+}
+
+.tabs button[aria-selected="true"] {
+  background: #ffffff;
+  border-color: #e4e8ec;
+  color: #1f2328;
+  font-weight: 600;
+}
+
+.tab:focus-visible {
+  outline: 2px solid #0969da;
+  outline-offset: -2px;
+}
+
 /* ---- table ---- */
 
 .table-wrap {
@@ -210,6 +247,13 @@ tr.empty td {
   border-top: 1px solid #e4e8ec;
 }
 
+/* Inside the Ignored tab the tab bar already separates the sections. */
+#panel-ignored .ignore {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
 .section-title {
   margin: 0 0 5px;
   color: #57606a;
@@ -234,13 +278,32 @@ tr.empty td {
   font-size: 12px;
 }
 
-.ignore-add input:focus {
+.ignore-add input:focus,
+.ignore-filter input:focus {
   outline: 2px solid #0969da;
   outline-offset: -1px;
 }
 
 .ignore-add button {
   flex: none;
+}
+
+/* Filter above the rule list. */
+.ignore-filter {
+  display: flex;
+  margin-top: 6px;
+}
+
+.ignore-filter input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #1f2328;
+  font: inherit;
+  font-size: 12px;
 }
 
 .ignore-list {
@@ -250,10 +313,13 @@ tr.empty td {
   margin: 6px 0 0;
   padding: 0;
   list-style: none;
+  max-height: 220px;
+  overflow-y: auto;
 }
 
 .ignore-list li {
   display: flex;
+  flex: none; /* rows keep their height; the list scrolls instead */
   align-items: center;
   justify-content: space-between;
   gap: 8px;
