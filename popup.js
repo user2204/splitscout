@@ -4,11 +4,16 @@
 // recorded tab contacted, grouped by registrable domain: one row per domain
 // with its total request count, expandable to the individual hostnames.
 //
-// The popup holds no state of its own: it asks the worker for a snapshot
-// (cmd "get") on open, after every button press, and once per second while
-// recording. The last snapshot is kept in the global `lastState` and is
+// The popup holds no recording state of its own: it asks the worker for a
+// snapshot (cmd "get") on open, after every button press, and once per second
+// while recording. The last snapshot is kept in the global `lastState` and is
 // returned by getState(), so later features (exports, WebRTC warning) can
 // reuse it without asking the worker again.
+//
+// Ignored domains live in chrome.storage.local (key "ignore"), and the current
+// list is mirrored in the global `ignoreRules`. The table, the status totals
+// and export.js all filter through the global isIgnored(host, list), so a host
+// ignored after it was recorded stays hidden until its rule is removed.
 
 'use strict';
 
@@ -38,6 +43,14 @@ const WEBRTC_WARNING =
   'This page uses WebRTC (UDP STUN/TURN). Browser extensions cannot see that traffic: ' +
   'route it separately or it may reveal your real IP.';
 
+// Ignore list: same key and default as background.js.
+const IGNORE_KEY = 'ignore';
+const DEFAULT_IGNORE = ['local.adguard.org'];
+
+// Current rules (lowercase domains), mirrored from chrome.storage.local.
+// Global on purpose: export.js is loaded after this file and filters with it.
+var ignoreRules = [];
+
 const el = {
   start: document.getElementById('start'),
   stop: document.getElementById('stop'),
@@ -45,6 +58,9 @@ const el = {
   status: document.getElementById('status'),
   body: document.getElementById('hosts-body'),
   webrtc: document.getElementById('webrtc-warning'),
+  ignoreForm: document.getElementById('ignore-form'),
+  ignoreInput: document.getElementById('ignore-input'),
+  ignoreList: document.getElementById('ignore-list'),
 };
 
 el.webrtc.textContent = WEBRTC_WARNING;
@@ -78,6 +94,134 @@ function registrableHost(host) {
   if (SECOND_LEVEL.has(lastTwo)) return labels.slice(-3).join('.');
   return lastTwo;
 }
+
+// ---------------------------------------------------------------------------
+// Ignored domains
+// ---------------------------------------------------------------------------
+
+// Accept typed or pasted values: "https://Example.COM:8443/path?q=1",
+// "*.example.com" and ".example.com" all become "example.com". Returns '' for
+// anything that is not a plain host or domain.
+function normalizeRule(value) {
+  let s = String(value === undefined || value === null ? '' : value).trim().toLowerCase();
+  if (!s) return '';
+  s = s.replace(/^[a-z][a-z0-9+.-]*:\/\//, ''); // scheme://
+  s = s.replace(/^[^/?#]*@/, '');                // userinfo@
+  s = s.replace(/[/?#].*$/, '');                 // path, query, fragment
+  s = s.replace(/^\[([^\]]+)\](?::\d+)?$/, '$1'); // [IPv6] or [IPv6]:port
+  s = s.replace(/^([^:]+):\d+$/, '$1');          // host:port
+  s = s.replace(/^\*+\.?/, '');                  // leading "*." or "*"
+  s = s.replace(/^\.+|\.+$/g, '');               // stray leading/trailing dots
+  return /^[a-z0-9:._-]+$/.test(s) ? s : '';
+}
+
+// Same as normalizeIgnoreList() in background.js.
+function normalizeRules(value) {
+  const out = [];
+  if (!Array.isArray(value)) return out;
+  for (const item of value) {
+    const rule = normalizeRule(item);
+    if (rule && !out.includes(rule)) out.push(rule);
+  }
+  return out;
+}
+
+// Same match rule as background.js; shared with export.js. A host is ignored
+// when it is a rule or a subdomain of one.
+function isIgnored(host, list) {
+  const h = String(host || '').toLowerCase();
+  if (!h) return false;
+  for (const rule of list) {
+    if (h === rule || h.endsWith('.' + rule)) return true;
+  }
+  return false;
+}
+
+function saveIgnore() {
+  chrome.storage.local.set({ [IGNORE_KEY]: ignoreRules.slice() }, () => {
+    void chrome.runtime.lastError; // local storage; a failure is not fatal
+  });
+}
+
+// Re-render the list and, when a snapshot is already on screen, the table and
+// exports too, so removing a rule brings its hosts back immediately.
+function ignoreChanged() {
+  renderIgnore();
+  if (lastState) render(lastState);
+}
+
+function addIgnoreRule(value) {
+  const rule = normalizeRule(value);
+  if (!rule || ignoreRules.includes(rule)) return false;
+  ignoreRules = ignoreRules.concat(rule);
+  saveIgnore();
+  ignoreChanged();
+  return true;
+}
+
+function removeIgnoreRule(rule) {
+  if (!ignoreRules.includes(rule)) return;
+  ignoreRules = ignoreRules.filter((item) => item !== rule);
+  saveIgnore();
+  ignoreChanged();
+}
+
+function renderIgnore() {
+  const fragment = document.createDocumentFragment();
+
+  if (ignoreRules.length === 0) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = 'No ignored domains.';
+    fragment.append(li);
+  } else {
+    for (const rule of ignoreRules) {
+      const li = document.createElement('li');
+      const name = document.createElement('span');
+      name.className = 'rule';
+      name.textContent = rule;
+
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = 'Remove';
+      remove.title = 'Stop ignoring ' + rule;
+      remove.addEventListener('click', () => removeIgnoreRule(rule));
+
+      li.append(name, remove);
+      fragment.append(li);
+    }
+  }
+
+  el.ignoreList.replaceChildren(fragment);
+}
+
+// Read the stored list once on open. A missing key means first run: seed the
+// default exactly once; an existing list, even an empty one, is never touched.
+function loadIgnore() {
+  return new Promise((resolve) => {
+    chrome.storage.local.get(IGNORE_KEY, (data) => {
+      if (chrome.runtime.lastError || !data) {
+        resolve();
+        return;
+      }
+      if (data[IGNORE_KEY] === undefined) {
+        ignoreRules = DEFAULT_IGNORE.slice();
+        saveIgnore();
+      } else {
+        ignoreRules = normalizeRules(data[IGNORE_KEY]);
+      }
+      renderIgnore();
+      resolve();
+    });
+  });
+}
+
+// Keep the popup in sync when another context changes the list.
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || !changes[IGNORE_KEY]) return;
+  ignoreRules = normalizeRules(changes[IGNORE_KEY].newValue);
+  ignoreChanged();
+});
 
 // ---------------------------------------------------------------------------
 // Messaging
@@ -128,6 +272,21 @@ function toggleDomain(domain) {
   if (lastState) render(lastState);
 }
 
+// Small per-row button that puts a host (or its registrable domain) on the
+// ignore list. It must not toggle the group row it may sit in.
+function ignoreButton(host) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'ignore-btn';
+  button.textContent = 'Ignore';
+  button.title = 'Ignore ' + host + ' (not recorded and not listed)';
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    addIgnoreRule(host);
+  });
+  return button;
+}
+
 function groupRow(group, isOpen) {
   const tr = document.createElement('tr');
   tr.className = 'group';
@@ -142,13 +301,14 @@ function groupRow(group, isOpen) {
   const name = document.createElement('span');
   name.className = 'domain';
   name.textContent = group.domain;
-  hostCell.append(caret, name);
+  hostCell.append(caret, name, ignoreButton(group.domain));
 
   tr.append(hostCell, cell(String(group.count), 'num'), cell(''), cell(''), cell(''), cell(''));
 
   const toggle = () => toggleDomain(group.domain);
   tr.addEventListener('click', toggle);
   tr.addEventListener('keydown', (event) => {
+    if (event.target !== tr) return; // keys on the Ignore button are its own
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       toggle();
@@ -162,9 +322,12 @@ function hostRow(item) {
   const tr = document.createElement('tr');
   tr.className = 'host-row';
 
+  const hostCell = cell(item.host, 'host sub');
+  hostCell.append(ignoreButton(item.host));
+
   const party = item.entry.thirdParty === true ? '3rd' : '1st';
   tr.append(
-    cell(item.host, 'host sub'),
+    hostCell,
     cell(String(item.count), 'num'),
     cell(listText(item.entry.ips), 'ips'),
     cell(listText(item.entry.types), 'types'),
@@ -178,11 +341,14 @@ function render(state) {
   const recording = state.recording === true;
   const entries = state.entries && typeof state.entries === 'object' ? state.entries : {};
 
-  // Group hosts by registrable domain.
+  // Group hosts by registrable domain. Ignored hosts are left out of the table,
+  // the totals and the exports; the entries themselves stay recorded.
   const groups = new Map();
+  const allHosts = Object.keys(entries).length;
   let hostCount = 0;
   let totalRequests = 0;
   for (const host of Object.keys(entries)) {
+    if (isIgnored(host, ignoreRules)) continue;
     const entry = entries[host] && typeof entries[host] === 'object' ? entries[host] : {};
     const count = Number(entry.count) || 0;
     const domain = registrableHost(host) || host;
@@ -207,9 +373,9 @@ function render(state) {
   el.status.textContent = parts.join(' \u00b7 ');
   el.status.classList.toggle('recording', recording);
 
-  // Controls.
+  // Controls. Clear needs any recorded data, ignored or not.
   el.stop.disabled = !recording;
-  el.clear.disabled = !recording && hostCount === 0;
+  el.clear.disabled = !recording && allHosts === 0;
 
   // WebRTC warning: only while the page is known to use it.
   el.webrtc.hidden = !(state.webrtc && state.webrtc.detected === true);
@@ -222,7 +388,10 @@ function render(state) {
   if (ordered.length === 0) {
     const tr = document.createElement('tr');
     tr.className = 'empty';
-    const td = cell(recording ? 'No requests recorded yet.' : 'Nothing recorded. Press Start to record the active tab.', '');
+    const text = allHosts > 0
+      ? 'All recorded hosts are ignored.'
+      : (recording ? 'No requests recorded yet.' : 'Nothing recorded. Press Start to record the active tab.');
+    const td = cell(text, '');
     td.colSpan = 6;
     tr.append(td);
     fragment.append(tr);
@@ -301,4 +470,11 @@ el.start.addEventListener('click', onStart);
 el.stop.addEventListener('click', () => runCommand({ cmd: 'stop' }));
 el.clear.addEventListener('click', () => runCommand({ cmd: 'clear' }));
 
-refresh();
+el.ignoreForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (addIgnoreRule(el.ignoreInput.value)) el.ignoreInput.value = '';
+});
+
+// The ignore list must be known before the first paint, so the first snapshot
+// is rendered already filtered.
+loadIgnore().then(refresh);

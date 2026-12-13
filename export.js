@@ -14,7 +14,8 @@
 // nothing is fetched and nothing leaves the browser except through the user's
 // own Copy or Download. The registrable-domain split reuses the global
 // registrableHost() / isIpAddress() helpers from popup.js, which is loaded
-// first, so the exports agree with the table above them.
+// first, so the exports agree with the table above them. Ignored domains are
+// filtered out in entriesOf() through the popup's global isIgnored().
 
 var renderExports = (function () {
   'use strict';
@@ -34,7 +35,14 @@ var renderExports = (function () {
 
   function entriesOf(state) {
     const entries = state && state.entries;
-    return entries && typeof entries === 'object' ? entries : {};
+    if (!entries || typeof entries !== 'object') return {};
+    // Drop hosts on the ignore list so every export agrees with the table.
+    // isIgnored() and ignoreRules come from popup.js, which loads first.
+    const visible = {};
+    for (const host of Object.keys(entries)) {
+      if (!isIgnored(host, ignoreRules)) visible[host] = entries[host];
+    }
+    return visible;
   }
 
   // Entries may be missing or half-built; never let a weird one break an export.

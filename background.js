@@ -22,6 +22,12 @@
 //   webrtc: { detected: boolean, count: number }
 // }
 //
+// Ignore list (key "ignore" in chrome.storage.local): an array of lowercase
+// domains. A request whose host equals one of them or is a subdomain of one is
+// not recorded at all: it adds no entry, no count and no IP. The list is seeded
+// with local.adguard.org on first run only; an existing list, even an empty
+// one, is never touched.
+//
 // The service worker can be torn down at any time, so the in-memory copy is
 // only a cache: every event re-reads the state if the cache is empty, and all
 // mutations go through one promise chain so writes never race.
@@ -29,6 +35,10 @@
 'use strict';
 
 const REC_KEY = 'rec';
+
+// Ignored domains (chrome.storage.local): see the header.
+const IGNORE_KEY = 'ignore';
+const DEFAULT_IGNORE = ['local.adguard.org'];
 
 // Second-level labels that make a registrable domain three labels long.
 const SECOND_LEVEL = new Set([
@@ -109,6 +119,70 @@ function mutate(fn) {
 }
 
 // ---------------------------------------------------------------------------
+// Ignore list
+// ---------------------------------------------------------------------------
+
+let ignore = null;        // in-memory copy, null until loaded
+let ignoreLoading = null; // shared load promise while the cache is empty
+let ignoreVersion = 0;    // bumped on every storage change
+
+// Keep only non-empty lowercase strings, without duplicates.
+function normalizeIgnoreList(value) {
+  const out = [];
+  if (!Array.isArray(value)) return out;
+  const seen = new Set();
+  for (const item of value) {
+    const rule = typeof item === 'string' ? item.trim().toLowerCase() : '';
+    if (!rule || seen.has(rule)) continue;
+    seen.add(rule);
+    out.push(rule);
+  }
+  return out;
+}
+
+// A host is ignored when it is a rule or a subdomain of one.
+function isIgnored(host, list) {
+  const h = String(host || '').toLowerCase();
+  if (!h) return false;
+  for (const rule of list) {
+    if (h === rule || h.endsWith('.' + rule)) return true;
+  }
+  return false;
+}
+
+// Load the list once per worker lifetime. The default is written only when the
+// key is absent, never when it already holds a list (even an empty one). A
+// value that arrives through onChanged while the load is in flight wins.
+function readIgnore() {
+  if (ignore !== null) return Promise.resolve(ignore);
+  if (ignoreLoading !== null) return ignoreLoading;
+
+  const version = ignoreVersion;
+  ignoreLoading = chrome.storage.local.get(IGNORE_KEY).then((data) => {
+    if (data[IGNORE_KEY] !== undefined) return normalizeIgnoreList(data[IGNORE_KEY]);
+    const seed = DEFAULT_IGNORE.slice();
+    return chrome.storage.local.set({ [IGNORE_KEY]: seed }).then(() => seed);
+  }).then((list) => {
+    if (version === ignoreVersion) ignore = list;
+    ignoreLoading = null;
+    return ignore;
+  }).catch((err) => {
+    ignoreLoading = null;
+    throw err;
+  });
+  return ignoreLoading;
+}
+
+// Keep the cache in sync with chrome.storage.local (popup adds and removes).
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || !changes[IGNORE_KEY]) return;
+  ignoreVersion += 1;
+  ignore = changes[IGNORE_KEY].newValue === undefined
+    ? []
+    : normalizeIgnoreList(changes[IGNORE_KEY].newValue);
+});
+
+// ---------------------------------------------------------------------------
 // Host names
 // ---------------------------------------------------------------------------
 
@@ -170,12 +244,14 @@ function parseRequestUrl(url) {
 // Recording
 // ---------------------------------------------------------------------------
 
-// Add one request to the state. Mutates in place; returns true if anything changed.
-function applyRequest(state, details, countIt) {
+// Add one request to the state unless its host is ignored. Mutates in place;
+// returns true if anything changed.
+function applyRequest(state, details, countIt, list) {
   const parsed = parseRequestUrl(details.url);
   if (!parsed) return false;
 
   const { host, scheme } = parsed;
+  if (isIgnored(host, list)) return false;
   let entry = state.entries[host];
   if (!entry || typeof entry !== 'object') {
     entry = {
@@ -224,9 +300,10 @@ function recordEvent(details, countIt) {
   if (!Number.isInteger(tabId) || tabId < 0) return Promise.resolve();
   if (rec !== null && (rec.tabId === null || rec.tabId !== tabId)) return Promise.resolve();
 
-  return mutate((state) => {
+  return mutate(async (state) => {
     if (state.tabId === null || state.tabId !== tabId) return null;
-    return applyRequest(state, details, countIt) ? state : null;
+    const list = await readIgnore();
+    return applyRequest(state, details, countIt, list) ? state : null;
   }).catch((err) => {
     console.warn('sitedetect: failed to record request', err);
   });

@@ -202,6 +202,89 @@ tr.empty td {
   text-align: center;
 }
 
+/* ---- ignored domains ---- */
+
+.ignore {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #e4e8ec;
+}
+
+.section-title {
+  margin: 0 0 5px;
+  color: #57606a;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ignore-add {
+  display: flex;
+  gap: 6px;
+}
+
+.ignore-add input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #1f2328;
+  font: inherit;
+  font-size: 12px;
+}
+
+.ignore-add input:focus {
+  outline: 2px solid #0969da;
+  outline-offset: -1px;
+}
+
+.ignore-add button {
+  flex: none;
+}
+
+.ignore-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ignore-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.ignore-list .rule {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.ignore-list button {
+  flex: none;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+.ignore-list .empty {
+  color: #8c959f;
+}
+
+/* Compact per-row button inside the hosts table. */
+.ignore-btn {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  line-height: 16px;
+}
+
 /* ---- exports ---- */
 
 #exports {
