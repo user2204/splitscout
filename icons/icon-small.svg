@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="A site under a magnifier">
+  <title>sitedetect</title>
+
+  <!-- Browser window: outline plus a bold title bar -->
+  <rect x="11" y="13" width="84" height="90" rx="18" fill="none" stroke="#12304f" stroke-width="13"/>
+  <rect x="4.5" y="6.5" width="97" height="26" rx="18" fill="#12304f"/>
+  <rect x="4.5" y="20" width="97" height="12.5" fill="#12304f"/>
+
+  <!-- Handle (tucked under the ring) -->
+  <path d="M93 95 L114 116" stroke="#19b6a6" stroke-width="15" stroke-linecap="round"/>
+
+  <!-- Lens ring -->
+  <circle cx="76" cy="78" r="27" fill="none" stroke="#19b6a6" stroke-width="13"/>
+</svg>

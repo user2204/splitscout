@@ -23,6 +23,12 @@ die() {
 command -v zip >/dev/null 2>&1 || die "zip is required but was not found in PATH"
 command -v node >/dev/null 2>&1 || die "node is required but was not found in PATH"
 
+# Only rendered PNGs ship; the SVG sources stay out of the package.
+shopt -s nullglob
+ICON_FILES=(icons/icon-*.png)
+shopt -u nullglob
+[ ${#ICON_FILES[@]} -gt 0 ] || die "no icons/icon-*.png found (see icons/icon.svg, icons/icon-small.svg)"
+
 # Validate manifest.json, collect every file it references (directly, and
 # through popup.html), and print the version. Exits 1 with a message on any
 # invalid JSON or missing file.
@@ -55,6 +61,15 @@ const add = (value) => {
 
 if (manifest.background) add(manifest.background.service_worker);
 if (manifest.action) add(manifest.action.default_popup);
+
+// Icons: manifest "icons" and action "default_icon" (string or size map).
+const addIcons = (icons) => {
+  if (typeof icons === 'string') add(icons);
+  else if (icons && typeof icons === 'object') Object.values(icons).forEach(add);
+};
+addIcons(manifest.icons);
+if (manifest.action) addIcons(manifest.action.default_icon);
+
 for (const script of manifest.content_scripts || []) {
   for (const js of script.js || []) add(js);
 }
@@ -88,11 +103,13 @@ mkdir -p dist
 rm -rf "$OUT_DIR"
 mkdir -p "$OUT_DIR"
 cp "${FILES[@]}" "$OUT_DIR/"
+mkdir -p "$OUT_DIR/icons"
+cp "${ICON_FILES[@]}" "$OUT_DIR/icons/"
 
 rm -f "$ZIP_FILE"
 (
   cd "$OUT_DIR"
-  zip -q -r -X "$ZIP_FILE" "${FILES[@]}"
+  zip -q -r -X "$ZIP_FILE" "${FILES[@]}" icons
 )
 
 bytes="$(wc -c < "$ZIP_FILE" | tr -d ' ')"
@@ -100,5 +117,6 @@ human="$(awk -v b="$bytes" 'BEGIN { printf "%.1f KiB", b / 1024 }')"
 
 echo "version: ${version}"
 echo "directory: ${OUT_DIR}/"
+echo "icons: ${#ICON_FILES[@]} png"
 echo "zip: dist/sitedetect-${version}.zip"
 echo "zip size: ${bytes} bytes (${human})"
