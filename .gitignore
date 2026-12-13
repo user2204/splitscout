@@ -6,3 +6,4 @@ CLAUDE.md
 .codegraph/
 .mcp.json
 .opencode/
+dist/
