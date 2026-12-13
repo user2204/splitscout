@@ -1,0 +1,258 @@
+/* sitedetect - popup styles. Plain, light, system font. */
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  width: 620px;
+  margin: 0;
+  padding: 12px 14px 14px;
+  background: #ffffff;
+  color: #1f2328;
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---- header ---- */
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.controls {
+  display: flex;
+  gap: 6px;
+}
+
+button {
+  padding: 4px 12px;
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+  background: #f6f8fa;
+  color: #1f2328;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: #eef1f4;
+  border-color: #b8c0c8;
+}
+
+button:active:not(:disabled) {
+  background: #e6eaee;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+#start {
+  background: #1f2328;
+  border-color: #1f2328;
+  color: #ffffff;
+}
+
+#start:hover:not(:disabled) {
+  background: #32383f;
+  border-color: #32383f;
+}
+
+/* ---- status ---- */
+
+.status {
+  margin: 10px 0 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #f6f8fa;
+  color: #57606a;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.status.recording {
+  color: #1f2328;
+}
+
+.status.recording::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: #c0392b;
+  vertical-align: 1px;
+}
+
+/* ---- table ---- */
+
+.table-wrap {
+  border: 1px solid #e4e8ec;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 12px;
+}
+
+thead th {
+  padding: 6px 8px;
+  background: #fafbfc;
+  border-bottom: 1px solid #e4e8ec;
+  color: #57606a;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.col-host { width: 30%; }
+.col-num { width: 10%; text-align: right; }
+.col-ips { width: 26%; }
+.col-types { width: 14%; }
+.col-schemes { width: 12%; }
+.col-party { width: 8%; }
+
+tbody td {
+  padding: 5px 8px;
+  border-bottom: 1px solid #f0f2f4;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+td.host {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+}
+
+/* Group row: one per registrable domain, click to expand its hosts. */
+
+tr.group {
+  background: #f6f8fa;
+  cursor: pointer;
+  user-select: none;
+}
+
+tr.group td {
+  font-weight: 600;
+}
+
+tr.group:hover td {
+  background: #eef1f4;
+}
+
+tr.group:focus-visible {
+  outline: 2px solid #0969da;
+  outline-offset: -2px;
+}
+
+.caret {
+  display: inline-block;
+  width: 12px;
+  color: #57606a;
+}
+
+/* Host row inside an expanded group. */
+
+td.host.sub {
+  padding-left: 28px;
+  font-weight: 400;
+  color: #3d444d;
+}
+
+td.party {
+  white-space: nowrap;
+}
+
+td.party.third {
+  color: #b35900;
+}
+
+tr.empty td {
+  padding: 14px 8px;
+  color: #8c959f;
+  text-align: center;
+}
+
+/* ---- exports ---- */
+
+#exports {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #e4e8ec;
+}
+
+.export-title {
+  margin: 0 0 5px;
+  color: #57606a;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.export-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 4px 6px;
+  align-items: center;
+}
+
+.export-label {
+  font-size: 12px;
+  color: #1f2328;
+  overflow-wrap: anywhere;
+}
+
+/* Compact buttons so the six rows stay short. */
+.export-list button {
+  min-width: 68px;
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+/* ---- placeholders for later features ---- */
+
+#webrtc-warning {
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  border: 1px solid #f0c36d;
+  border-radius: 6px;
+  background: #fff8e6;
+  color: #7a4b00;
+  font-size: 12px;
+}
+
+#webrtc-warning[hidden] {
+  display: none;
+}
+
+#exports:empty {
+  display: none;
+}

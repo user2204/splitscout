@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "sitedetect",
+  "version": "0.1.0",
+  "description": "Observe-only recorder of every host a tab contacts, to configure VPN split tunneling.",
+  "permissions": ["webRequest", "tabs", "storage"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "sitedetect"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content_main.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content_bridge.js"],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ]
+}

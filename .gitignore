@@ -1,0 +1,8 @@
+context/
+HANDOFF.md
+AGENTS.md
+CLAUDE.md
+.claude/
+.codegraph/
+.mcp.json
+.opencode/

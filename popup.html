@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>sitedetect</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="top">
+    <h1>sitedetect</h1>
+    <div class="controls">
+      <button id="start" type="button">Start</button>
+      <button id="stop" type="button">Stop</button>
+      <button id="clear" type="button">Clear</button>
+    </div>
+  </header>
+
+  <div id="status" class="status">Loading...</div>
+  <div id="webrtc-warning" hidden></div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th class="col-host">Host</th>
+          <th class="col-num">Requests</th>
+          <th class="col-ips">IPs</th>
+          <th class="col-types">Types</th>
+          <th class="col-schemes">Schemes</th>
+          <th class="col-party">Party</th>
+        </tr>
+      </thead>
+      <tbody id="hosts-body"></tbody>
+    </table>
+  </div>
+
+  <div id="exports"></div>
+
+  <script src="popup.js"></script>
+  <script src="export.js"></script>
+</body>
+</html>
