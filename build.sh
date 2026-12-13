@@ -22,6 +22,7 @@ die() {
 
 command -v zip >/dev/null 2>&1 || die "zip is required but was not found in PATH"
 command -v node >/dev/null 2>&1 || die "node is required but was not found in PATH"
+command -v npx >/dev/null 2>&1 || die "npx is required but was not found in PATH (esbuild is run through npx; install Node.js with npm)"
 
 # Only rendered PNGs ship; the SVG sources stay out of the package.
 shopt -s nullglob
@@ -105,6 +106,68 @@ mkdir -p "$OUT_DIR"
 cp "${FILES[@]}" "$OUT_DIR/"
 mkdir -p "$OUT_DIR/icons"
 cp "${ICON_FILES[@]}" "$OUT_DIR/icons/"
+
+# Minify in place inside $OUT_DIR, after the copy and before zipping. esbuild
+# handles one file at a time (no bundling, no --target change), so every asset
+# stays a plain script or stylesheet, exactly like its source. Any esbuild
+# failure aborts the build through set -e.
+size_of() {
+  wc -c < "$1" | tr -d ' '
+}
+
+total_before=0
+total_after=0
+
+report_size() {
+  local name="$1" before="$2" after="$3"
+  total_before=$((total_before + before))
+  total_after=$((total_after + after))
+  printf '  %-18s %8d -> %8d bytes\n' "$name" "$before" "$after"
+}
+
+echo "minified in place:"
+
+for file in "$OUT_DIR"/*.js "$OUT_DIR"/popup.css; do
+  [ -f "$file" ] || continue
+  name="$(basename "$file")"
+  before="$(size_of "$file")"
+  npx --yes esbuild "$file" --minify --allow-overwrite --outfile="$file" --log-level=warning
+  report_size "$name" "$before" "$(size_of "$file")"
+done
+
+# popup.html: drop HTML comments and whitespace between tags. Inline <script>
+# and <style> blocks are cut out first and restored untouched, and attribute
+# values are never rewritten.
+html_file="$OUT_DIR/popup.html"
+html_before="$(size_of "$html_file")"
+node -e '
+const fs = require("fs");
+const file = process.argv[1];
+const held = [];
+const stash = (block) => { held.push(block); return "\u0000" + (held.length - 1) + "\u0000"; };
+let html = fs.readFileSync(file, "utf8");
+html = html.replace(/\s*(<(script|style)\b[^>]*>[\s\S]*?<\/\2>)\s*/gi, (match, block) => stash(block));
+html = html.replace(/<!--[\s\S]*?-->/g, "");
+html = html.replace(/>\s+</g, "><").replace(/^\s+|\s+$/g, "");
+html = html.replace(/\u0000(\d+)\u0000/g, (match, index) => held[index]);
+fs.writeFileSync(file, html);
+' "$html_file"
+report_size popup.html "$html_before" "$(size_of "$html_file")"
+
+# manifest.json: compact re-serialization.
+manifest_file="$OUT_DIR/manifest.json"
+manifest_before="$(size_of "$manifest_file")"
+node -e '
+const fs = require("fs");
+const file = process.argv[1];
+const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
+fs.writeFileSync(file, JSON.stringify(manifest));
+' "$manifest_file"
+report_size manifest.json "$manifest_before" "$(size_of "$manifest_file")"
+
+saved=$((total_before - total_after))
+pct="$(awk -v a="$total_before" -v b="$total_after" 'BEGIN { if (a > 0) printf "%.1f", (a - b) * 100 / a; else printf "0.0" }')"
+printf '  %-18s %8d -> %8d bytes (saved %d, %s%%)\n' "total" "$total_before" "$total_after" "$saved" "$pct"
 
 rm -f "$ZIP_FILE"
 (
