@@ -26,6 +26,11 @@ let refreshTimer = null;
 // Registrable domains whose subdomain rows are expanded; survives refreshes.
 const expanded = new Set();
 
+// What the table rows currently show, and a snapshot waiting for a text
+// selection inside the table to end (see render()).
+let lastTableSig = null;
+let pendingTableState = null;
+
 // Second-level labels that make a registrable domain three labels long.
 // Kept in sync with background.js so grouping matches the recorder's own
 // notion of first/third party.
@@ -147,7 +152,7 @@ function saveIgnore() {
 // exports too, so removing a rule brings its hosts back immediately.
 function ignoreChanged() {
   renderIgnore();
-  if (lastState) render(lastState);
+  if (lastState) render(lastState, true);
 }
 
 function addIgnoreRule(value) {
@@ -259,6 +264,14 @@ function listText(value) {
   return Array.isArray(value) && value.length > 0 ? value.join(', ') : '\u2014';
 }
 
+// Placeholder row text, also part of the table signature.
+function emptyText(recording, allHosts) {
+  if (allHosts > 0) return 'All recorded hosts are ignored.';
+  return recording
+    ? 'No requests recorded yet.'
+    : 'Nothing recorded. Press Start to record the active tab.';
+}
+
 function cell(text, className) {
   const td = document.createElement('td');
   if (className) td.className = className;
@@ -269,7 +282,7 @@ function cell(text, className) {
 function toggleDomain(domain) {
   if (expanded.has(domain)) expanded.delete(domain);
   else expanded.add(domain);
-  if (lastState) render(lastState);
+  if (lastState) render(lastState, true);
 }
 
 // Small per-row button that puts a host (or its registrable domain) on the
@@ -318,26 +331,94 @@ function groupRow(group, isOpen) {
   return tr;
 }
 
+function hostFields(item) {
+  return [
+    item.host,
+    String(item.count),
+    listText(item.entry.ips),
+    listText(item.entry.types),
+    listText(item.entry.schemes),
+    item.entry.thirdParty === true ? '3rd' : '1st',
+  ];
+}
+
 function hostRow(item) {
+  const fields = hostFields(item);
   const tr = document.createElement('tr');
   tr.className = 'host-row';
 
-  const hostCell = cell(item.host, 'host sub');
+  const hostCell = cell(fields[0], 'host sub');
   hostCell.append(ignoreButton(item.host));
 
-  const party = item.entry.thirdParty === true ? '3rd' : '1st';
+  const party = fields[5] === '3rd';
   tr.append(
     hostCell,
-    cell(String(item.count), 'num'),
-    cell(listText(item.entry.ips), 'ips'),
-    cell(listText(item.entry.types), 'types'),
-    cell(listText(item.entry.schemes), 'schemes'),
-    cell(party, item.entry.thirdParty === true ? 'party third' : 'party'),
+    cell(fields[1], 'num'),
+    cell(fields[2], 'ips'),
+    cell(fields[3], 'types'),
+    cell(fields[4], 'schemes'),
+    cell(fields[5], party ? 'party third' : 'party'),
   );
   return tr;
 }
 
-function render(state) {
+// Everything the table would show, as one comparable string.
+function tableSignature(ordered, recording, allHosts) {
+  if (ordered.length === 0) return 'empty:' + emptyText(recording, allHosts);
+
+  const parts = [];
+  for (const group of ordered) {
+    const isOpen = expanded.has(group.domain);
+    parts.push(group.domain + '|' + group.count + '|' + (isOpen ? 'open' : 'closed'));
+    if (isOpen) {
+      for (const item of group.hosts) parts.push(hostFields(item).join('\u0001'));
+    }
+  }
+  return parts.join('\n');
+}
+
+function buildTable(ordered, recording, allHosts) {
+  const fragment = document.createDocumentFragment();
+
+  if (ordered.length === 0) {
+    const tr = document.createElement('tr');
+    tr.className = 'empty';
+    const td = cell(emptyText(recording, allHosts), '');
+    td.colSpan = 6;
+    tr.append(td);
+    fragment.append(tr);
+    return fragment;
+  }
+
+  for (const group of ordered) {
+    const isOpen = expanded.has(group.domain);
+    fragment.append(groupRow(group, isOpen));
+    if (isOpen) {
+      for (const item of group.hosts) fragment.append(hostRow(item));
+    }
+  }
+  return fragment;
+}
+
+// True while a non-collapsed text selection touches the table body: replacing
+// its rows would throw the selection away.
+function selectionInTable() {
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed) return false;
+  const inside = (node) => node !== null && (node === el.body || el.body.contains(node));
+  return inside(sel.anchorNode) || inside(sel.focusNode);
+}
+
+// Apply the newest snapshot to the table once the selection in it is gone.
+function applyPendingTable() {
+  if (pendingTableState === null) return;
+  if (selectionInTable()) return;
+  const state = pendingTableState;
+  pendingTableState = null;
+  render(state, true);
+}
+
+function render(state, force) {
   const recording = state.recording === true;
   const entries = state.entries && typeof state.entries === 'object' ? state.entries : {};
 
@@ -380,33 +461,33 @@ function render(state) {
   // WebRTC warning: only while the page is known to use it.
   el.webrtc.hidden = !(state.webrtc && state.webrtc.detected === true);
 
-  // Table.
-  const fragment = document.createDocumentFragment();
+  // Table. Rows are rebuilt only when what they show changed, so the 1 s poll
+  // does not drop a text selection; a needed rebuild that would cut through a
+  // selection in the table waits in pendingTableState until it is gone. A
+  // user action passes force = true and rebuilds at once.
   const ordered = Array.from(groups.values())
     .sort((a, b) => b.count - a.count || a.domain.localeCompare(b.domain));
 
-  if (ordered.length === 0) {
-    const tr = document.createElement('tr');
-    tr.className = 'empty';
-    const text = allHosts > 0
-      ? 'All recorded hosts are ignored.'
-      : (recording ? 'No requests recorded yet.' : 'Nothing recorded. Press Start to record the active tab.');
-    const td = cell(text, '');
-    td.colSpan = 6;
-    tr.append(td);
-    fragment.append(tr);
-  } else {
-    for (const group of ordered) {
-      const isOpen = expanded.has(group.domain);
-      fragment.append(groupRow(group, isOpen));
-      if (isOpen) {
-        group.hosts.sort((a, b) => b.count - a.count || a.host.localeCompare(b.host));
-        for (const item of group.hosts) fragment.append(hostRow(item));
-      }
+  // Hosts of an open group are listed by count; sorted once here so the
+  // signature and the rows built from the same lists agree.
+  for (const group of ordered) {
+    if (expanded.has(group.domain)) {
+      group.hosts.sort((a, b) => b.count - a.count || a.host.localeCompare(b.host));
     }
   }
 
-  el.body.replaceChildren(fragment);
+  const signature = tableSignature(ordered, recording, allHosts);
+  if (force || signature !== lastTableSig) {
+    if (!force && selectionInTable()) {
+      pendingTableState = state;
+    } else {
+      pendingTableState = null;
+      lastTableSig = signature;
+      el.body.replaceChildren(buildTable(ordered, recording, allHosts));
+    }
+  } else {
+    pendingTableState = null; // the rows already show this snapshot
+  }
 
   // Export buttons follow the same snapshot (export.js).
   if (typeof renderExports === 'function') renderExports(state);
@@ -446,7 +527,7 @@ async function refresh() {
 async function runCommand(msg) {
   try {
     lastState = await send(msg);
-    render(lastState);
+    render(lastState, true);
     setPolling(lastState.recording === true);
   } catch (err) {
     showError(err);
@@ -469,6 +550,11 @@ async function onStart() {
 el.start.addEventListener('click', onStart);
 el.stop.addEventListener('click', () => runCommand({ cmd: 'stop' }));
 el.clear.addEventListener('click', () => runCommand({ cmd: 'clear' }));
+
+// A rebuild postponed by a selection in the table goes ahead as soon as the
+// selection collapses or disappears.
+document.addEventListener('selectionchange', applyPendingTable);
+window.addEventListener('mouseup', applyPendingTable);
 
 el.ignoreForm.addEventListener('submit', (event) => {
   event.preventDefault();
