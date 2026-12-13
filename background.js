@@ -1,13 +1,15 @@
 // sitedetect - background service worker.
 //
-// Observe-only recorder: it watches every request a single tab makes and keeps
-// a per-host summary in chrome.storage.session, so the popup can show which
-// hosts and IPs a page contacted (for VPN split tunneling). It never blocks,
-// rewrites or replays a request and never sends anything anywhere.
+// Observe-only recorder: it watches every request the recorded tabs make and
+// keeps a per-host summary in chrome.storage.session, so the popup can show
+// which hosts and IPs a page contacted (for VPN split tunneling). It never
+// blocks, rewrites or replays a request and never sends anything anywhere.
 //
 // Storage layout (key "rec"):
 // {
-//   tabId: number|null,          // recorded tab; null means not recording
+//   tabId: number|null,          // start tab; null means not recording
+//   tabIds: number[],            // tabs being recorded (first one is the start tab)
+//   allTabs: boolean,            // record every tab, whatever tabIds says
 //   lastTabId: number|null,      // tab that last showed the badge (kept after stop)
 //   startedAt: number|null,      // epoch ms of the last start
 //   pageHost: string,            // registrable host of the tab URL at start
@@ -60,12 +62,27 @@ const RECORDED_SCHEMES = new Set(['http', 'https', 'ws', 'wss']);
 function emptyState() {
   return {
     tabId: null,
+    tabIds: [],
+    allTabs: false,
     lastTabId: null,
     startedAt: null,
     pageHost: '',
     entries: {},
     webrtc: { detected: false, count: 0 },
   };
+}
+
+// Valid tab ids, without duplicates.
+function normalizeTabIds(value, fallback) {
+  const out = [];
+  if (Array.isArray(value)) {
+    for (const id of value) {
+      if (Number.isInteger(id) && id >= 0 && !out.includes(id)) out.push(id);
+    }
+  }
+  // A state written before multi-tab recording has only the single tabId.
+  if (out.length === 0 && Number.isInteger(fallback) && fallback >= 0) out.push(fallback);
+  return out;
 }
 
 // Fill in missing fields so a state stored by an older build cannot break us.
@@ -75,6 +92,8 @@ function normalizeState(raw) {
   const tabId = Number.isInteger(s.tabId) ? s.tabId : null;
   return {
     tabId,
+    tabIds: normalizeTabIds(s.tabIds, tabId),
+    allTabs: s.allTabs === true,
     lastTabId: Number.isInteger(s.lastTabId) ? s.lastTabId : tabId,
     startedAt: typeof s.startedAt === 'number' ? s.startedAt : null,
     pageHost: typeof s.pageHost === 'string' ? s.pageHost : '',
@@ -298,18 +317,29 @@ function applyRequest(state, details, countIt, list) {
   return changed;
 }
 
+// A request belongs to the recording when it comes from a recorded tab, or
+// from any tab while "Capture all tabs" is on. Requests with no tab (-1, for
+// example a service worker fetch) only count in all-tabs mode.
+function recordsTab(state, tabId) {
+  if (state.tabId === null) return false;
+  if (state.allTabs === true) return true;
+  return Number.isInteger(tabId) && tabId >= 0 && state.tabIds.includes(tabId);
+}
+
 // Queue one webRequest event. Requests from other tabs are dropped early
 // (cheap check on the cached state) and again inside the mutation.
 function recordEvent(details, countIt) {
   const tabId = details.tabId;
-  if (!Number.isInteger(tabId) || tabId < 0) return Promise.resolve();
-  if (rec !== null && (rec.tabId === null || rec.tabId !== tabId)) return Promise.resolve();
+  if (rec !== null && !recordsTab(rec, tabId)) return Promise.resolve();
 
   return mutate(async (state) => {
-    if (state.tabId === null || state.tabId !== tabId) return null;
+    if (!recordsTab(state, tabId)) return null;
     const list = await readIgnore();
     const changed = applyRequest(state, details, countIt, list);
-    if (changed) scheduleBadgeUpdate();
+    if (changed) {
+      markTabIfNew(state, tabId); // all-tabs mode: a tab seen first time joins
+      scheduleBadgeUpdate();
+    }
     return changed ? state : null;
   }).catch((err) => {
     console.warn('sitedetect: failed to record request', err);
@@ -320,12 +350,13 @@ function recordEvent(details, countIt) {
 // Toolbar action: pulsing icon and domain-count badge
 // ---------------------------------------------------------------------------
 //
-// While a recording runs, the recorded tab's icon shows a pulsing red dot and
+// While a recording runs, every recorded tab's icon shows a pulsing red dot and
 // its badge shows the number of unique registrable domains seen (ignored hosts
-// excluded). Both are set per tab. Chrome drops per-tab action state on
-// navigation, so they are re-applied in chrome.tabs.onUpdated. The interval
-// that advances the pulse also keeps the worker alive while recording: that is
-// intended, so the dot does not freeze.
+// excluded). With "Capture all tabs" on, that means every open tab. Both are
+// set per tab. Chrome drops per-tab action state on navigation, so they are
+// re-applied in chrome.tabs.onUpdated. The interval that advances the pulse
+// also keeps the worker alive while recording: that is intended, so the dot
+// does not freeze.
 
 // One pulse frame per 600 ms; the interval keeps the service worker alive.
 const PULSE_FRAME_MS = 600;
@@ -343,7 +374,7 @@ const BADGE_UPDATE_MS = 300; // at most one badge write per 300 ms
 let pulseFrames = null;        // rendered frames: { 16: ImageData[], 32: [...] }
 let pulseFramesLoading = null; // shared render promise while the cache is empty
 let pulseTimer = null;
-let pulseTabId = null;
+let pulseTabIds = new Set();   // tabs painted with the pulse right now
 let pulseFrame = 0;            // frame to paint on the next tick
 
 let badgeTimer = null;
@@ -398,7 +429,7 @@ function getPulseFrames() {
 // Paint one already-rendered frame on the given tab.
 function paintPulseFrame(tabId, index) {
   getPulseFrames().then((frames) => {
-    if (pulseTabId !== tabId) return;
+    if (!pulseTabIds.has(tabId)) return; // dropped or stopped meanwhile
     return chrome.action.setIcon({
       tabId,
       imageData: { 16: frames[16][index], 32: frames[32][index] },
@@ -408,25 +439,44 @@ function paintPulseFrame(tabId, index) {
   });
 }
 
-function startPulse(tabId) {
-  if (pulseTimer !== null && pulseTabId === tabId) return;
-  stopPulse();
-  pulseTabId = tabId;
-  pulseFrame = 0;
-  pulseTimer = setInterval(() => {
-    const id = pulseTabId;
-    if (id === null) return;
-    paintPulseFrame(id, pulseFrame);
-    pulseFrame = (pulseFrame + 1) % PULSE_FRAMES;
-  }, PULSE_FRAME_MS);
-  paintPulseFrame(tabId, pulseFrame);
+// Paint one frame on every target and advance to the next one.
+function tickPulse() {
+  for (const tabId of pulseTabIds) paintPulseFrame(tabId, pulseFrame);
   pulseFrame = (pulseFrame + 1) % PULSE_FRAMES;
+}
+
+// Make the given tabs the pulse targets. The interval repaints them; it starts
+// with an immediate frame so the dot never lags behind the recording.
+function startPulse(tabIds) {
+  pulseTabIds = new Set(tabIds);
+  if (pulseTimer === null) {
+    pulseFrame = 0;
+    pulseTimer = setInterval(tickPulse, PULSE_FRAME_MS);
+    tickPulse();
+  }
+}
+
+// Add one tab to the pulse without disturbing the others.
+function addPulseTarget(tabId) {
+  if (pulseTimer === null) return startPulse([tabId]);
+  if (pulseTabIds.has(tabId)) return;
+  pulseTabIds.add(tabId);
+  paintPulseFrame(tabId, pulseFrame);
+}
+
+// A tab seen for the first time in all-tabs mode joins the marks at once.
+function markTabIfNew(state, tabId) {
+  if (state.allTabs !== true) return;
+  if (!Number.isInteger(tabId) || tabId < 0) return;
+  if (pulseTabIds.has(tabId)) return;
+  addPulseTarget(tabId);
+  scheduleBadgeUpdate();
 }
 
 function stopPulse() {
   if (pulseTimer !== null) clearInterval(pulseTimer);
   pulseTimer = null;
-  pulseTabId = null;
+  pulseTabIds = new Set();
   pulseFrame = 0;
 }
 
@@ -458,21 +508,23 @@ function countDomains(state, list) {
 
 // Red while a recording runs, gray once it stopped (state.tabId is null then);
 // the number stays after stop and is removed only by Clear.
-async function updateBadge(tabId) {
-  const state = await readState();
-  const list = await readIgnore();
+async function paintBadge(tabId, color, text) {
   try {
-    await chrome.action.setBadgeBackgroundColor({
-      tabId,
-      color: state.tabId !== null ? BADGE_RECORDING_COLOR : BADGE_STOPPED_COLOR,
-    });
-    await chrome.action.setBadgeText({
-      tabId,
-      text: formatBadgeCount(countDomains(state, list)),
-    });
+    await chrome.action.setBadgeBackgroundColor({ tabId, color });
+    await chrome.action.setBadgeText({ tabId, text });
   } catch (_) {
     // The tab may already be gone; the badge is cosmetic.
   }
+}
+
+// Paint the same count on every given tab.
+async function updateBadges(tabIds) {
+  if (tabIds.length === 0) return;
+  const state = await readState();
+  const list = await readIgnore();
+  const color = state.tabId !== null ? BADGE_RECORDING_COLOR : BADGE_STOPPED_COLOR;
+  const text = formatBadgeCount(countDomains(state, list));
+  for (const tabId of tabIds) await paintBadge(tabId, color, text);
 }
 
 async function clearBadge(tabId) {
@@ -481,6 +533,31 @@ async function clearBadge(tabId) {
   } catch (_) {
     // The tab may already be gone.
   }
+}
+
+// The tabs that carry the mark: the recorded set, every open tab while
+// "Capture all tabs" is on, or the tab that kept the number after stop.
+async function markTabs(state) {
+  if (state.allTabs === true && state.tabId !== null) {
+    try {
+      const tabs = await chrome.tabs.query({});
+      return tabs.map((tab) => tab.id).filter((id) => Number.isInteger(id));
+    } catch (_) {
+      // Fall through to the recorded set.
+    }
+  }
+  const ids = state.tabIds.slice();
+  if (ids.length === 0 && Number.isInteger(state.lastTabId)) ids.push(state.lastTabId);
+  return ids;
+}
+
+// Bring icon and badge on every target tab up to date with the state.
+async function applyMarks() {
+  const state = await readState();
+  const ids = await markTabs(state);
+  if (state.tabId === null) stopPulse();
+  else startPulse(ids);
+  await updateBadges(ids);
 }
 
 // Throttle badge writes: the first change in a window schedules one update that
@@ -493,12 +570,10 @@ function scheduleBadgeUpdate() {
   }, BADGE_UPDATE_MS);
 }
 
-// Paint the badge on whichever tab owns it: the recorded one, or the tab that
-// kept the number after stop (state is loaded here in case the worker restarted).
+// Repaint the badge on every tab that carries it; a recording still running
+// gets its pulse too (the state is loaded here in case the worker restarted).
 async function updateCurrentBadge() {
-  const state = await readState();
-  const tabId = state.tabId !== null ? state.tabId : state.lastTabId;
-  if (tabId !== null) await updateBadge(tabId);
+  await applyMarks();
 }
 
 function cancelBadgeUpdate() {
@@ -526,13 +601,14 @@ async function startRecording(tabId) {
   }
   const pageHost = tab && tab.url ? registrableHost(hostnameOf(tab.url)) : '';
 
-  let previous = null;
-  let previousBadge = null;
+  // Tabs that carried the mark before this start, so they can be cleaned up.
+  const stale = await markTabs(await readState());
+
   await mutate((state) => {
-    previous = state.tabId;
-    previousBadge = state.lastTabId;
     return {
       tabId,
+      tabIds: [tabId],
+      allTabs: state.allTabs === true, // the checkbox keeps its value across runs
       lastTabId: tabId,
       startedAt: Date.now(),
       pageHost,
@@ -543,59 +619,85 @@ async function startRecording(tabId) {
 
   cancelBadgeUpdate();
   stopPulse();
-  const reset = new Set();
-  if (previous !== null) reset.add(previous);
-  if (previousBadge !== null) reset.add(previousBadge);
-  reset.delete(tabId);
-  for (const stale of reset) {
-    await restoreDefaultIcon(stale);
-    await clearBadge(stale);
+  for (const id of stale) {
+    if (id === tabId) continue;
+    await restoreDefaultIcon(id);
+    await clearBadge(id);
   }
-  startPulse(tabId);
-  await updateBadge(tabId);
+  await applyMarks();
   return getState();
 }
 
 async function stopRecording() {
-  let stopped = null;
+  let changed = false;
   await mutate((state) => {
     if (state.tabId === null) return null;
-    stopped = state.tabId;
-    return Object.assign({}, state, { tabId: null, lastTabId: stopped }); // keep data
+    changed = true;
+    return Object.assign({}, state, { tabId: null, lastTabId: state.tabId }); // keep data
   });
+  if (!changed) return getState();
 
   cancelBadgeUpdate();
-  if (stopped !== null) {
-    stopPulse();
-    await restoreDefaultIcon(stopped);
-    await updateBadge(stopped); // keep the number, gray
-  }
+  const ids = await markTabs(await readState()); // tabIds is kept after stop
+  stopPulse();
+  for (const id of ids) await restoreDefaultIcon(id);
+  await updateBadges(ids); // keep the number, gray
   return getState();
 }
 
 async function clearRecording() {
-  let stopped = null;
+  const stale = await markTabs(await readState());
+
   await mutate((state) => {
-    stopped = state.tabId !== null ? state.tabId : state.lastTabId;
-    return emptyState();
+    const next = emptyState();
+    next.allTabs = state.allTabs === true; // the checkbox keeps its value
+    return next;
   });
 
   cancelBadgeUpdate();
-  if (stopped !== null) {
-    stopPulse();
-    await restoreDefaultIcon(stopped);
-    await clearBadge(stopped);
+  stopPulse();
+  for (const id of stale) {
+    await restoreDefaultIcon(id);
+    await clearBadge(id);
   }
+  return getState();
+}
+
+// "Capture all tabs": record every tab instead of the recorded set. Tabs that
+// leave the set lose the mark here; the new ones get it from applyMarks() or
+// from the next request they make.
+async function setAllTabs(value) {
+  const wanted = value === true;
+  const before = await readState();
+  const previous = await markTabs(before);
+
+  let changed = false;
+  await mutate((state) => {
+    if (state.allTabs === wanted) return null;
+    changed = true;
+    return Object.assign({}, state, { allTabs: wanted });
+  });
+  if (!changed) return getState();
+
+  cancelBadgeUpdate();
+  const state = await readState();
+  const next = await markTabs(state);
+  for (const id of previous) {
+    if (next.includes(id)) continue;
+    await restoreDefaultIcon(id);
+    await clearBadge(id);
+  }
+  if (state.tabId !== null) await applyMarks();
+  else await updateBadges(next);
   return getState();
 }
 
 async function noteWebrtc(sender) {
   const tabId = sender && sender.tab ? sender.tab.id : undefined;
-  if (!Number.isInteger(tabId)) return { ok: false };
 
   let accepted = false;
   await mutate((state) => {
-    if (state.tabId === null || state.tabId !== tabId) return null;
+    if (!recordsTab(state, tabId)) return null;
     state.webrtc.detected = true;
     state.webrtc.count += 1;
     accepted = true;
@@ -616,6 +718,8 @@ async function handleMessage(msg, sender) {
       return clearRecording();
     case 'get':
       return getState();
+    case 'allTabs':
+      return setAllTabs(msg.value === true);
     case 'webrtc':
       return noteWebrtc(sender);
     default:
@@ -656,8 +760,44 @@ chrome.webRequest.onErrorOccurred.addListener((details) => {
 }, REQUEST_FILTER);
 
 // ---------------------------------------------------------------------------
-// Navigation and worker restart
+// Tabs: follow links opened in new tabs, forget closed ones, repaint on load
 // ---------------------------------------------------------------------------
+//
+// Only the tabs API is used here (no webNavigation): a tab opened from a
+// recorded one (openerTabId) joins the recording, so a chain of links opened
+// with target="_blank" keeps being followed. Closing a tab only removes it from
+// the set; closing the start tab keeps the others recording.
+
+chrome.tabs.onCreated.addListener((tab) => {
+  if (!tab || !Number.isInteger(tab.id) || tab.id < 0) return;
+  if (!Number.isInteger(tab.openerTabId)) return;
+  if (rec !== null && (rec.tabId === null || !rec.tabIds.includes(tab.openerTabId))) return;
+  adoptTab(tab.id, tab.openerTabId).catch(() => {});
+});
+
+async function adoptTab(tabId, parentId) {
+  let added = false;
+  await mutate((state) => {
+    if (state.tabId === null || !state.tabIds.includes(parentId)) return null;
+    if (state.tabIds.includes(tabId)) return null;
+    added = true;
+    return Object.assign({}, state, { tabIds: state.tabIds.concat(tabId) });
+  });
+  // In all-tabs mode every tab is already painted.
+  if (added && rec !== null && rec.allTabs !== true) await applyMarks();
+}
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  forgetTab(tabId).catch(() => {});
+});
+
+async function forgetTab(tabId) {
+  await mutate((state) => {
+    if (!state.tabIds.includes(tabId)) return null;
+    return Object.assign({}, state, { tabIds: state.tabIds.filter((id) => id !== tabId) });
+  });
+  pulseTabIds.delete(tabId);
+}
 
 // Chrome drops per-tab action state (icon and badge set with tabId) when the tab
 // navigates, so paint the current pulse frame and the badge again.
@@ -668,16 +808,15 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
 
 async function reapplyAction(tabId) {
   const state = await readState();
-  if (state !== rec || state.tabId !== tabId) return; // stopped or moved meanwhile
-  if (pulseTabId !== tabId) startPulse(tabId);
-  else paintPulseFrame(tabId, pulseFrame);
-  await updateBadge(tabId).catch(() => {});
+  if (state.tabId === null || !recordsTab(state, tabId)) return; // stopped or not recorded
+  addPulseTarget(tabId);
+  paintPulseFrame(tabId, pulseFrame);
+  await updateBadges([tabId]).catch(() => {});
 }
 
 // A service worker restart drops the interval and the rendered frames; resume
 // from the stored state so a recording that is still running keeps pulsing.
 readState().then((state) => {
   if (state !== rec || state.tabId === null) return; // changed while loading
-  startPulse(state.tabId);
-  updateBadge(state.tabId).catch(() => {});
+  applyMarks().catch(() => {});
 }).catch(() => {});

@@ -1,7 +1,7 @@
 // sitedetect - popup.
 //
 // Controls the recorder in the background worker and lists every host the
-// recorded tab contacted, grouped by registrable domain: one row per domain
+// recorded tabs contacted, grouped by registrable domain: one row per domain
 // with its total request count, expandable to the individual hostnames.
 //
 // The popup holds no recording state of its own: it asks the worker for a
@@ -67,6 +67,7 @@ const el = {
   stop: document.getElementById('stop'),
   clear: document.getElementById('clear'),
   status: document.getElementById('status'),
+  allTabs: document.getElementById('all-tabs'),
   body: document.getElementById('hosts-body'),
   webrtc: document.getElementById('webrtc-warning'),
   ignoreForm: document.getElementById('ignore-form'),
@@ -599,14 +600,24 @@ function render(state, force) {
     totalRequests += count;
   }
 
-  // Status line.
+  // Status line. Several recorded tabs are shown as a count; a single one keeps
+  // its tab id, as before.
   const parts = [recording ? 'Recording' : 'Not recording'];
-  if (recording && Number.isInteger(state.tabId)) parts.push('tab ' + state.tabId);
+  const tabCount = Array.isArray(state.tabIds) ? state.tabIds.length : 0;
+  if (recording && Number.isInteger(state.tabId)) {
+    if (state.allTabs === true) parts.push('all tabs');
+    else if (tabCount > 1) parts.push(tabCount + ' tabs');
+    else parts.push('tab ' + state.tabId);
+  }
   if (state.pageHost) parts.push('page ' + state.pageHost);
   parts.push(hostCount + (hostCount === 1 ? ' host' : ' hosts'));
   parts.push(totalRequests + (totalRequests === 1 ? ' request' : ' requests'));
   el.status.textContent = parts.join(' \u00b7 ');
   el.status.classList.toggle('recording', recording);
+
+  // The checkbox mirrors the worker, but not while the user is on it: a poll
+  // reply that was already in flight must not undo a click.
+  if (document.activeElement !== el.allTabs) el.allTabs.checked = state.allTabs === true;
 
   // Controls. Clear needs any recorded data, ignored or not.
   el.stop.disabled = !recording;
@@ -704,6 +715,7 @@ async function onStart() {
 el.start.addEventListener('click', onStart);
 el.stop.addEventListener('click', () => runCommand({ cmd: 'stop' }));
 el.clear.addEventListener('click', () => runCommand({ cmd: 'clear' }));
+el.allTabs.addEventListener('change', () => runCommand({ cmd: 'allTabs', value: el.allTabs.checked }));
 
 // A rebuild postponed by a selection in the table goes ahead as soon as the
 // selection collapses or disappears.

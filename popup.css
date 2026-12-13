@@ -73,7 +73,17 @@ button:disabled {
 
 /* ---- status ---- */
 
+/* Status text takes the free space; the "Capture all tabs" checkbox sits next
+   to it on one line. */
+.status-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .status {
+  flex: 1;
+  min-width: 0;
   margin: 10px 0 8px;
   padding: 6px 8px;
   border-radius: 6px;
@@ -82,6 +92,23 @@ button:disabled {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+}
+
+.all-tabs {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 10px 0 8px;
+  color: #57606a;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.all-tabs input {
+  margin: 0;
+  accent-color: #1f2328;
 }
 
 .status.recording {
