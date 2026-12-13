@@ -364,16 +364,20 @@ function toggleDomain(domain) {
 }
 
 // Small per-row button that puts a host (or its registrable domain) on the
-// ignore list. It must not toggle the group row it may sit in.
-function ignoreButton(host) {
+// ignore list. It must not toggle the group row it may sit in. The label is a
+// single letter so the row stays on one line; the full text is the tooltip and
+// the accessible name. `what` is 'host' or 'domain'.
+function ignoreButton(value, what) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'ignore-btn';
-  button.textContent = 'Ignore';
-  button.title = 'Ignore ' + host + ' (not recorded and not listed)';
+  button.textContent = 'I';
+  const label = 'Ignore ' + what;
+  button.title = label;
+  button.setAttribute('aria-label', label);
   button.addEventListener('click', (event) => {
     event.stopPropagation();
-    addIgnoreRule(host);
+    addIgnoreRule(value);
   });
   return button;
 }
@@ -401,34 +405,38 @@ function fallbackCopy(text) {
 
 // Small per-row button that copies a host name or a domain. Like Ignore it
 // must not toggle the group row it sits in, and it never rebuilds the table:
-// the "Copied" label is changed in place and put back after a moment. A row
-// can be replaced while the label is showing, so the timer only touches the
-// button while it is still in the document.
-function copyButton(text) {
+// the check mark is set in place and put back after a moment. The label is a
+// single letter (fixed width, see .copy-btn), so the feedback must not change
+// the width either. A row can be replaced while the mark is showing, so the
+// timer only touches the button while it is still in the document. `what` is
+// 'host' or 'domain'.
+function copyButton(value, what) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'copy-btn';
-  button.textContent = 'Copy';
-  button.title = 'Copy ' + text + ' to the clipboard';
+  button.textContent = 'C';
+  const label = 'Copy ' + what;
+  button.title = label;
+  button.setAttribute('aria-label', label);
   let timer = null;
 
   function confirmCopy() {
     if (!button.isConnected) return;
-    button.textContent = 'Copied';
+    button.textContent = '\u2713';
     if (timer !== null) clearTimeout(timer);
     timer = setTimeout(() => {
       timer = null;
-      if (button.isConnected) button.textContent = 'Copy';
+      if (button.isConnected) button.textContent = 'C';
     }, 1000);
   }
 
   button.addEventListener('click', (event) => {
     event.stopPropagation();
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(confirmCopy, () => {
-        if (fallbackCopy(text)) confirmCopy();
+      navigator.clipboard.writeText(value).then(confirmCopy, () => {
+        if (fallbackCopy(value)) confirmCopy();
       });
-    } else if (fallbackCopy(text)) {
+    } else if (fallbackCopy(value)) {
       confirmCopy();
     }
   });
@@ -449,7 +457,8 @@ function groupRow(group, isOpen) {
   const name = document.createElement('span');
   name.className = 'domain';
   name.textContent = group.domain;
-  hostCell.append(caret, name, copyButton(group.domain), ignoreButton(group.domain));
+  name.title = group.domain;
+  hostCell.append(caret, name, copyButton(group.domain, 'domain'), ignoreButton(group.domain, 'domain'));
 
   tr.append(hostCell, cell(String(group.count), 'num'), cell(''), cell(''), cell(''), cell(''));
 
@@ -482,8 +491,12 @@ function hostRow(item) {
   const tr = document.createElement('tr');
   tr.className = 'host-row';
 
-  const hostCell = cell(fields[0], 'host sub');
-  hostCell.append(copyButton(item.host), ignoreButton(item.host));
+  const hostCell = cell(undefined, 'host sub');
+  const name = document.createElement('span');
+  name.className = 'hostname';
+  name.textContent = fields[0];
+  name.title = fields[0];
+  hostCell.append(name, copyButton(item.host, 'host'), ignoreButton(item.host, 'host'));
 
   const party = fields[5] === '3rd';
   tr.append(
